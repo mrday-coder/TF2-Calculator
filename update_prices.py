@@ -6,7 +6,6 @@ import requests
 API_KEY = os.environ.get("BACKPACK_TF_API_KEY")
 URL = f"https://backpack.tf/api/IGetPrices/v4?key={API_KEY}"
 
-# Názvy itemů přesně tak, jak je má backpack.tf
 TRACKED_ITEMS = [
     "Mann Co. Supply Crate Key",
     "Battle-Worn Robot KB-808",
@@ -16,13 +15,16 @@ TRACKED_ITEMS = [
     "Reinforced Robot Humor Suppression Pump",
     "Pristine Robot Brainstorm Bulb",
     "Pristine Robot Currency Digestor",
-    "Specialized Killstreak Kit",
-    "Professional Killstreak Kit",
 ]
+
+# Záložní ceny v refech pro případ, že API vrátí 0 nebo položka chybí
+FALLBACK_PRICES = {
+    "Pristine Robot Currency Digestor": 2.77,
+}
 
 
 def get_unique_price(item_data):
-    """Vytáhne cenu v refech pro Unique kvalitu (id '6')."""
+    """Vytáhne cenu v refech/klíčích pro Unique kvalitu (id '6')."""
     try:
         price_info = item_data["prices"]["6"]["Tradable"]["Craftable"][0]
         value = price_info.get("value", 0)
@@ -57,6 +59,7 @@ def main():
     for name in TRACKED_ITEMS:
         if name == "Mann Co. Supply Crate Key":
             continue
+
         item_data = items_raw.get(name)
         price = get_unique_price(item_data) if item_data else None
 
@@ -66,9 +69,11 @@ def main():
                 if price["currency"] == "keys"
                 else price["value"]
             )
+            if val_in_ref == 0 and name in FALLBACK_PRICES:
+                val_in_ref = FALLBACK_PRICES[name]
             output["parts"][name] = round(val_in_ref, 2)
         else:
-            output["parts"][name] = 0.0
+            output["parts"][name] = FALLBACK_PRICES.get(name, 0.0)
 
     with open("prices.json", "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2, ensure_ascii=False)
