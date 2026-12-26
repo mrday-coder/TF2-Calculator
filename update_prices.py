@@ -17,7 +17,7 @@ TRACKED_ITEMS = [
     "Pristine Robot Currency Digestor",
 ]
 
-# Záložní ceny v refech pro případ, že API vrátí 0 nebo položka chybí
+# Záložní ceny v refech pro případ, že API vrátí 0, zápornou hodnotu nebo položka chybí
 FALLBACK_PRICES = {
     "Pristine Robot Currency Digestor": 2.77,
 }
@@ -57,29 +57,4 @@ def main():
     output["key_in_ref"] = key_in_ref
 
     for name in TRACKED_ITEMS:
-        if name == "Mann Co. Supply Crate Key":
-            continue
-
-        item_data = items_raw.get(name)
-        price = get_unique_price(item_data) if item_data else None
-
-        if price:
-            val_in_ref = (
-                price["value"] * key_in_ref
-                if price["currency"] == "keys"
-                else price["value"]
-            )
-            if val_in_ref == 0 and name in FALLBACK_PRICES:
-                val_in_ref = FALLBACK_PRICES[name]
-            output["parts"][name] = round(val_in_ref, 2)
-        else:
-            output["parts"][name] = FALLBACK_PRICES.get(name, 0.0)
-
-    with open("prices.json", "w", encoding="utf-8") as f:
-        json.dump(output, f, indent=2, ensure_ascii=False)
-
-    print("Hotovo! prices.json aktualizován.")
-
-
-if __name__ == "__main__":
-    main()
+        if name == "Mann
