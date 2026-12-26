@@ -10,6 +10,7 @@ TRACKED_ITEMS = [
     "Mann Co. Supply Crate Key",
     "Battle-Worn Robot KB-808",
     "Battle-Worn Robot Money Furnace",
+    "Battle-Worn Robot Taunt Processor",
     "Reinforced Robot Bomb Stabilizer",
     "Reinforced Robot Emotion Detector",
     "Reinforced Robot Humor Suppression Pump",
@@ -80,12 +81,3 @@ def main():
         final_val = round(val_in_ref, 2)
         output["parts"][name] = final_val
         print(f"{name}: {final_val} ref" + (" (fallback)" if used_fallback else ""))
-
-    with open("prices.json", "w", encoding="utf-8") as f:
-        json.dump(output, f, indent=2, ensure_ascii=False)
-
-    print("Hotovo! prices.json aktualizován.")
-
-
-if __name__ == "__main__":
-    main()
