@@ -1,11 +1,16 @@
 import json
 import os
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import requests
 
 API_KEY = os.environ.get("BACKPACK_TF_API_KEY")
-URL = "https://" + "backpack.tf/api/IGetPrices/v4?key=" + str(API_KEY)
+ACCESS_TOKEN = os.environ.get("BACKPACK_TF_TOKEN")
+
+PRICES_URL = "https://" + "backpack.tf/api/IGetPrices/v4"
+CLASSIFIEDS_URL = "https://" + "backpack.tf/api/classifieds/search/v1"
+STEAM_MARKET_URL = "https://" + "steamcommunity.com"
 
 TRACKED_ITEMS = [
     "Mann Co. Supply Crate Key",
@@ -19,6 +24,20 @@ TRACKED_ITEMS = [
     "Pristine Robot Currency Digestor",
 ]
 
+# Nejlevnější TF2 zbraně (craft fodder), u kterých hledáme Spec. KS nabídky
+FODDER_WEAPONS = [
+    "Sun-on-a-Stick",
+    "Sharpened Volcano Fragment",
+    "Candy Cane",
+    "Fan O'War",
+    "Third Degree",
+    "Neon Annihilator",
+    "Back Scratcher",
+    "Sandman",
+    "Pain Train",
+    "Holy Mackerel",
+]
+
 FALLBACK_PRICES = {
     "Pristine Robot Currency Digestor": 2.77,
     "Battle-Worn Robot Taunt Processor": 0.05,
@@ -26,65 +45,8 @@ FALLBACK_PRICES = {
 
 FALLBACK_SPEC_WEAPON = 18.0
 
-CHEAP_WEAPONS_DEFINDEX = {
-    "349": "Sun-on-a-Stick",
-    "348": "Sharpened Volcano Fragment",
-    "317": "Candy Cane",
-    "355": "Fan O'War",
-    "593": "Third Degree",
-    "466": "Neon Annihilator",
-    "326": "Back Scratcher",
-    "44": "Sandman",
-    "450": "Atomizer",
-    "357": "Half-Zatoichi",
-    "327": "Claidheamh Mòr",
-    "404": "Persian Persuader",
-    "154": "Pain Train",
-    "416": "Market Gardener",
-    "131": "Chargin' Targe",
-    "406": "Splendid Screen",
-    "1099": "Tide Turner",
-    "237": "Rocket Jumper",
-    "265": "Sticky Jumper",
-    "424": "Tomislav",
-    "312": "Brass Beast",
-    "41": "Natascha",
-    "811": "Huo-Long Heater",
-    "141": "Frontier Justice",
-    "527": "Widowmaker",
-    "588": "Pomson 6000",
-    "140": "Wrangler",
-    "329": "Jag",
-    "589": "Eureka Effect",
-    "36": "Blutsauger",
-    "305": "Crusader's Crossbow",
-    "412": "Overdose",
-    "37": "Ubersaw",
-    "173": "Vita-Saw",
-    "304": "Amputator",
-    "413": "Solemn Vow",
-    "56": "Huntsman",
-    "402": "Bazaar Bargain",
-    "752": "Hitman's Heatmaker",
-    "1098": "Classic",
-    "58": "Jarate",
-    "231": "Darwin's Danger Shield",
-    "642": "Cozy Camper",
-    "171": "Tribalman's Shiv",
-    "232": "Bushwacka",
-    "401": "Shahanshah",
-    "61": "Ambassador",
-    "224": "L'Etranger",
-    "460": "Enforcer",
-    "525": "Diamondback",
-    "225": "Your Eternal Reward",
-    "356": "Conniver's Kunai",
-    "461": "Big Earner",
-    "649": "Spy-cicle",
-}
 
 def convert_to_ref(value, currency, key_in_ref):
-    """Převede jakoukoli měnu z backpack.tf na ref."""
     if value is None:
         return None
     if currency == "keys":
@@ -95,8 +57,8 @@ def convert_to_ref(value, currency, key_in_ref):
         return value / 18.0
     return float(value)
 
+
 def get_unique_price(item_data, key_in_ref):
-    """Vytáhne cenu v refech pro Unique kvalitu (id '6', index '0')."""
     try:
         craftable = item_data["prices"]["6"]["Tradable"]["Craftable"]
         price_info = craftable[0] if isinstance(craftable, list) else craftable["0"]
@@ -106,52 +68,117 @@ def get_unique_price(item_data, key_in_ref):
     except (KeyError, TypeError):
         return None, ""
 
-def find_cheapest_spec_weapons(items_raw, key_in_ref, top_n=5):
-    """Projde všechny položky s 'Specialized Killstreak' v API a vypíše diagnostiku."""
-    spec_weapons = []
 
-    # Diagnostika: vypíšeme do logu GitHub Actions všechny položky obsahující "Killstreak"
-    ks_keys = [k for k in items_raw.keys() if "Killstreak" in k]
-    print("Nalezené KS klíče v API:", ks_keys)
-    if "Specialized Killstreak Kit" in items_raw:
-        print("Ukázka struktury Specialized Killstreak Kit:", str(items_raw["Specialized Killstreak Kit"])[:500])
+def get_spec_weapons_from_classifieds(key_in_ref, top_n=5):
+    """Hledá nejlevnější aktivní prodejní nabídky (intent=sell) Spec. KS zbraní na backpack.tf."""
+    if not ACCESS_TOKEN:
+        print("BACKPACK_TF_TOKEN není nastavený — přeskakuji Classifieds a jdu na Steam Market.")
+        return []
 
-    kit_data = items_raw.get("Specialized Killstreak Kit", {})
-    prices_root = kit_data.get("prices", {})
+    found = []
+    for weapon in FODDER_WEAPONS:
+        params = {
+            "key": API_KEY,
+            "token": ACCESS_TOKEN,
+            "item": weapon,
+            "quality": 6,          # Unique
+            "killstreak_tier": 2,  # 2 = Specialized Killstreak
+            "intent": "sell",      # Pouze prodejní nabídky
+            "craftable": 1,
+            "page_size": 10,
+        }
+        try:
+            r = requests.get(CLASSIFIEDS_URL, params=params, timeout=15)
+            if r.status_code != 200:
+                print(f"Classifieds API vrátilo status {r.status_code} pro {weapon}")
+                break
+            listings = r.json().get("sell", {}).get("listings", [])
+            lowest_ref = None
+            for lst in listings:
+                currencies = lst.get("currencies", {})
+                keys = currencies.get("keys", 0)
+                metal = currencies.get("metal", 0)
+                total_ref = (keys * key_in_ref) + metal
+                # Ignorujeme nesmyslné nabídky pod 5 ref
+                if total_ref >= 5.0 and (lowest_ref is None or total_ref < lowest_ref):
+                    lowest_ref = total_ref
 
-    # Projdeme všechny kvality (např. "6" Unique), obchodovatelnost a craftovatelnost
-    for quality, tradable_dict in prices_root.items():
-        if not isinstance(tradable_dict, dict):
-            continue
-        for tradable_state, craft_dict in tradable_dict.items():
-            if not isinstance(craft_dict, dict):
+            if lowest_ref is not None:
+                found.append((f"Specialized Killstreak {weapon}", round(lowest_ref, 2)))
+                print(f"Classifieds: Specialized Killstreak {weapon} -> {round(lowest_ref, 2)} ref")
+
+            time.sleep(0.6)  # Šetrné vůči rate-limitu backpack.tf
+        except Exception as e:
+            print(f"Chyba u Classifieds ({weapon}): {e}")
+            break
+
+    found.sort(key=lambda x: x[1])
+    return found[:top_n]
+
+
+def get_spec_weapons_from_steam_market(key_in_ref, top_n=5):
+    """Záložní zdroj: vytáhne 5 nejlevnějších Spec. KS zbraní ze Steam Community Marketu."""
+    print("Stahuji 5 nejlevnějších Spec. KS zbraní ze Steam Community Marketu...")
+    try:
+        # 1. Zjistíme aktuální cenu TF2 klíče v USD na Steam Marketu pro přesný převod na ref
+        key_params = {
+            "query": '"Mann Co. Supply Crate Key"',
+            "appid": 440,
+            "norender": 1,
+            "count": 5,
+        }
+        kr = requests.get(STEAM_MARKET_URL, params=key_params, timeout=20)
+        key_usd = 2.50
+        for item in kr.json().get("results", []):
+            if item.get("hash_name") == "Mann Co. Supply Crate Key":
+                sell_price = item.get("sell_price", 0)  # v centech
+                if sell_price > 0:
+                    key_usd = sell_price / 100.0
+                break
+
+        # 2. Vyhledáme Specialized Killstreak zbraně seřazené od nejlevnější
+        params = {
+            "query": '"Specialized Killstreak"',
+            "appid": 440,
+            "search_descriptions": 0,
+            "sort_column": "price",
+            "sort_dir": "asc",
+            "norender": 1,
+            "count": 30,
+        }
+        r = requests.get(STEAM_MARKET_URL, params=params, timeout=20)
+        results = r.json().get("results", [])
+
+        found = []
+        for item in results:
+            name = item.get("hash_name", "")
+            sell_price_cents = item.get("sell_price", 0)
+            if not name.startswith("Specialized Killstreak "):
                 continue
-            for craft_state, index_dict in craft_dict.items():
-                if not isinstance(index_dict, dict):
-                    continue
-                for defindex, price_info in index_dict.items():
-                    # Někdy je price_info slovník, jindy seznam slovníků
-                    info = price_info[0] if isinstance(price_info, list) and price_info else price_info
-                    if not isinstance(info, dict):
-                        continue
-                    val = info.get("value", 0)
-                    curr = info.get("currency", "metal")
-                    val_ref = convert_to_ref(val, curr, key_in_ref)
-                    if val_ref and val_ref >= 1.0:
-                        w_name = CHEAP_WEAPONS_DEFINDEX.get(str(defindex), f"Weapon #{defindex}")
-                        spec_weapons.append((f"Specialized Killstreak {w_name}", round(val_ref, 2)))
+            # Vynecháme samotné Kity, Fabricatory, Strange a Australium varianty
+            if name.endswith(" Kit") or "Fabricator" in name:
+                continue
+            if sell_price_cents <= 0:
+                continue
 
-    unique_weapons = {}
-    for name, price in spec_weapons:
-        if name not in unique_weapons or price < unique_weapons[name]:
-            unique_weapons[name] = price
+            price_usd = sell_price_cents / 100.0
+            price_ref = round((price_usd / key_usd) * key_in_ref, 2)
+            if price_ref >= 5.0:
+                found.append((name, price_ref))
+            if len(found) >= top_n:
+                break
 
-    return sorted(unique_weapons.items(), key=lambda x: x[1])[:top_n]
+        return found
+    except Exception as e:
+        print(f"Chyba při stahování ze Steam Marketu: {e}")
+        return []
+
+
 def main():
     if not API_KEY:
         raise ValueError("Chybí BACKPACK_TF_API_KEY v prostředí!")
 
-    response = requests.get(URL, timeout=30)
+    response = requests.get(PRICES_URL, params={"key": API_KEY}, timeout=30)
     response.raise_for_status()
     data = response.json()
 
@@ -188,25 +215,29 @@ def main():
         output["parts"][name] = final_val
         print(f"{name}: {final_val} ref" + (f" [API: {raw_info}]" if not used_fallback else " (fallback)"))
 
-    # 3. 5 nejlevnějších Specialized Killstreak zbraní/kitů
-    cheapest_5 = find_cheapest_spec_weapons(items_raw, key_in_ref, top_n=5)
+    # 3. 5 nejlevnějších Specialized Killstreak zbraní (nejprve Classifieds, pak Steam Market)
+    cheapest_5 = get_spec_weapons_from_classifieds(key_in_ref, top_n=5)
+    if not cheapest_5:
+        cheapest_5 = get_spec_weapons_from_steam_market(key_in_ref, top_n=5)
+
     if cheapest_5:
         avg_price = round(sum(price for _, price in cheapest_5) / len(cheapest_5), 2)
         output["spec_weapon_ref"] = avg_price
         output["cheapest_spec_weapons"] = [
             {"name": name, "price_ref": price} for name, price in cheapest_5
         ]
-        print("\nTop 5 nejlevnějších Spec. KS položek:")
+        print("\nTop 5 nejlevnějších Spec. KS zbraní:")
         for name, price in cheapest_5:
             print(f"  - {name}: {price} ref")
         print(f"Průměrná cena z top 5 uložená do kalkulačky: {avg_price} ref")
     else:
-        print(f"\nNepodařilo se najít Spec. KS položky v API, použit fallback: {FALLBACK_SPEC_WEAPON} ref")
+        print(f"\nNepodařilo se najít Spec. KS zbraně, použit fallback: {FALLBACK_SPEC_WEAPON} ref")
 
     with open("prices.json", "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2, ensure_ascii=False)
 
     print("\nHotovo! prices.json aktualizován.")
+
 
 if __name__ == "__main__":
     main()
