@@ -52,20 +52,28 @@ def get_unique_price(item_data, key_in_ref):
 
 
 def find_cheapest_spec_weapons(items_raw, key_in_ref, top_n=5):
-    """Najde N nejlevnějších Specialized Killstreak zbraní v API."""
+    """Najde N nejlevnějších Specialized Killstreak zbraní v API (priceindex '2-...')."""
     spec_weapons = []
 
     for item_name, item_data in items_raw.items():
-        # Hledáme položky začínající na "Specialized Killstreak " (vynecháme samotné Kity a Fabricatory)
-        if not item_name.startswith("Specialized Killstreak "):
-            continue
-        if item_name.endswith(" Kit") or "Fabricator" in item_name:
+        # Vynecháme samotné Kity a Fabricatory, hledáme jen hotové zbraně
+        if "Killstreak" in item_name or "Fabricator" in item_name:
             continue
 
-        val_ref, _ = get_unique_price(item_data, key_in_ref)
-        # Ignorujeme nesmyslně nízké chyby pod 1 ref
-        if val_ref and val_ref >= 1.0:
-            spec_weapons.append((item_name, round(val_ref, 2)))
+        try:
+            craftable = item_data["prices"]["6"]["Tradable"]["Craftable"]
+        except (KeyError, TypeError):
+            continue
+
+        if isinstance(craftable, dict):
+            for priceindex, price_info in craftable.items():
+                # V backpack.tf API znamená prefix "2-" Specialized Killstreak zbraň
+                if str(priceindex).startswith("2-") and isinstance(price_info, dict):
+                    val = price_info.get("value", 0)
+                    curr = price_info.get("currency", "metal")
+                    val_ref = convert_to_ref(val, curr, key_in_ref)
+                    if val_ref and val_ref >= 1.0:
+                        spec_weapons.append((f"Specialized Killstreak {item_name}", round(val_ref, 2)))
 
     # Seřadíme od nejlevnější po nejdražší
     spec_weapons.sort(key=lambda x: x[1])
