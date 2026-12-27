@@ -26,7 +26,7 @@ FALLBACK_PRICES = {
 
 
 def get_unique_price(item_data):
-    """Vytáhne cenu v refech/klíčích pro Unique kvalitu (id '6')."""
+    """Vytáhne cenu a měnu pro Unique kvalitu (id '6')."""
     try:
         price_info = item_data["prices"]["6"]["Tradable"]["Craftable"][0]
         value = price_info.get("value", 0)
@@ -66,13 +66,21 @@ def main():
         price = get_unique_price(item_data) if item_data else None
 
         val_in_ref = None
+        raw_info = ""
+
         if price and price.get("value") is not None:
             raw_val = price["value"]
-            val_in_ref = (
-                raw_val * key_in_ref
-                if price.get("currency") == "keys"
-                else raw_val
-            )
+            curr = price.get("currency")
+            raw_info = f" [API: {raw_val} {curr}]"
+
+            if curr == "keys":
+                val_in_ref = raw_val * key_in_ref
+            elif curr == "scrap":
+                val_in_ref = raw_val / 9.0
+            elif curr == "weapons":
+                val_in_ref = raw_val / 18.0
+            else:  # "metal" (ref)
+                val_in_ref = raw_val
 
         used_fallback = False
         if val_in_ref is None or val_in_ref <= 0:
@@ -81,7 +89,10 @@ def main():
 
         final_val = round(val_in_ref, 2)
         output["parts"][name] = final_val
-        print(f"{name}: {final_val} ref" + (" (fallback)" if used_fallback else ""))
+        print(
+            f"{name}: {final_val} ref"
+            + (raw_info if not used_fallback else " (fallback)")
+        )
 
     with open("prices.json", "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2, ensure_ascii=False)
