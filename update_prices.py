@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import requests
 
 API_KEY = os.environ.get("BACKPACK_TF_API_KEY")
-URL = "https://backpack.tf" + str(API_KEY)
+URL = "https://" + "backpack.tf/api/IGetPrices/v4?key=" + str(API_KEY)
 
 TRACKED_ITEMS = [
     "Mann Co. Supply Crate Key",
