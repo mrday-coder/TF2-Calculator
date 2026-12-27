@@ -36,4 +36,3 @@ jobs:
           git add prices.json
           git diff --staged --quiet || git commit -m "Update prices.json"
           git push
-          
