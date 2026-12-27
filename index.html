@@ -37,6 +37,7 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 14px;
+      margin-bottom: 14px;
     }
     label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
     input, select {
@@ -77,25 +78,52 @@
     <div class="meta" id="meta">Načítám ceny...</div>
 
     <div class="grid">
-      <div class="card">
+      <div class="card" style="margin-bottom:0">
         <label for="keyRef">Cena klíče (ref)</label>
         <input id="keyRef" type="number" step="0.1" value="60" />
       </div>
-      <div class="card">
+      <div class="card" style="margin-bottom:0">
         <label for="fabCost">Cena Fabricatoru (ref)</label>
         <input id="fabCost" type="number" step="0.5" value="0" />
       </div>
-      <div class="card">
+      <div class="card" style="margin-bottom:0">
         <label for="kitValue">Prodejní cena hotového Kitu (ref)</label>
         <input id="kitValue" type="number" step="0.5" value="30" />
       </div>
     </div>
 
     <div class="card">
+      <strong>Specialized Killstreak zbraně (pro Professional recepty)</strong>
+      <table>
+        <thead>
+          <tr>
+            <th>Položka</th>
+            <th>Cena / ks (ref)</th>
+            <th>Počet (obvykle 2)</th>
+            <th>Mezisoučet</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Nejlevnější Spec. KS zbraň (craft fodder)</td>
+            <td><input id="specWeaponPrice" type="number" step="0.5" value="18" /></td>
+            <td><input id="specWeaponQty" type="number" min="0" step="1" value="0" /></td>
+            <td id="specWeaponSub">0.00 ref</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
       <strong>Robot party (počet kusů v receptu)</strong>
       <table>
         <thead>
-          <tr><th>Part</th><th>Cena / ks (ref)</th><th>Počet</th><th>Mezisoučet</th></tr>
+          <tr>
+            <th>Part</th>
+            <th>Cena / ks (ref)</th>
+            <th>Počet</th>
+            <th>Mezisoučet</th>
+          </tr>
         </thead>
         <tbody id="partsBody"></tbody>
       </table>
@@ -114,9 +142,9 @@
     const DEFAULT_PARTS = [
       "Battle-Worn Robot KB-808",
       "Battle-Worn Robot Money Furnace",
+      "Battle-Worn Robot Taunt Processor",
       "Reinforced Robot Bomb Stabilizer",
       "Reinforced Robot Emotion Detector",
-      "Battle-Worn Robot Taunt Processor",
       "Reinforced Robot Humor Suppression Pump",
       "Pristine Robot Brainstorm Bulb",
       "Pristine Robot Currency Digestor"
@@ -147,6 +175,11 @@
       const fabCost = parseFloat(document.getElementById("fabCost").value) || 0;
       const kitValue = parseFloat(document.getElementById("kitValue").value) || 0;
 
+      const specPrice = parseFloat(document.getElementById("specWeaponPrice").value) || 0;
+      const specQty = parseFloat(document.getElementById("specWeaponQty").value) || 0;
+      const specSub = specPrice * specQty;
+      document.getElementById("specWeaponSub").textContent = `${specSub.toFixed(2)} ref`;
+
       let partsCost = 0;
       DEFAULT_PARTS.forEach((name, i) => {
         const unit = parseFloat(document.querySelector(`[data-price="${i}"]`).value) || 0;
@@ -156,7 +189,7 @@
         document.getElementById(`sub-${i}`).textContent = `${sub.toFixed(2)} ref`;
       });
 
-      const totalCost = fabCost + partsCost;
+      const totalCost = fabCost + specSub + partsCost;
       const profit = kitValue - totalCost;
       const profitKeys = profit / keyRef;
 
@@ -175,6 +208,7 @@
       .then(data => {
         prices = data.parts || {};
         if (data.key_in_ref) document.getElementById("keyRef").value = data.key_in_ref;
+        if (data.spec_weapon_ref) document.getElementById("specWeaponPrice").value = data.spec_weapon_ref;
         document.getElementById("meta").textContent = `Ceny z prices.json • Aktualizováno: ${data.updated_at || "neznámo"}`;
         renderParts();
       })
