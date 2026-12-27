@@ -1,10 +1,12 @@
 {
-  "updated_at": "2026-12-27 00:04 UTC",
-  "key_in_ref": 78,
+  "updated_at": "2026-12-27 00:14 UTC",
+  "key_in_ref": 78.0,
+  "spec_weapon_ref": 18.0,
+  "cheapest_spec_weapons": [],
   "parts": {
-    "Battle-Worn Robot KB-808": 1,
-    "Battle-Worn Robot Money Furnace": 1,
-    "Battle-Worn Robot Taunt Processor": 1,
+    "Battle-Worn Robot KB-808": 1.0,
+    "Battle-Worn Robot Money Furnace": 1.0,
+    "Battle-Worn Robot Taunt Processor": 1.0,
     "Reinforced Robot Bomb Stabilizer": 0.11,
     "Reinforced Robot Emotion Detector": 0.11,
     "Reinforced Robot Humor Suppression Pump": 0.05,
