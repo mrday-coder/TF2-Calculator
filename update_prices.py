@@ -1,6 +1,7 @@
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import requests
 
 API_KEY = os.environ.get("BACKPACK_TF_API_KEY")
@@ -106,17 +107,22 @@ def get_unique_price(item_data, key_in_ref):
         return None, ""
 
 def find_cheapest_spec_weapons(items_raw, key_in_ref, top_n=5):
-    """Najde N nejlevnějších Specialized Killstreak Kitů v API."""
+    """Najde N nejlevnějších Specialized Killstreak Kitů (Non-Craftable i Craftable)."""
     spec_weapons = []
 
     kit_data = items_raw.get("Specialized Killstreak Kit", {})
     try:
-        craftable = kit_data["prices"]["6"]["Tradable"]["Craftable"]
+        tradable = kit_data["prices"]["6"]["Tradable"]
     except (KeyError, TypeError):
         return []
 
-    if isinstance(craftable, dict):
-        for defindex, price_info in craftable.items():
+    # Kity jsou v API vedené pod "Non-Craftable", pro jistotu projdeme obojí
+    for craft_state in ("Non-Craftable", "Craftable"):
+        group = tradable.get(craft_state)
+        if not isinstance(group, dict):
+            continue
+
+        for defindex, price_info in group.items():
             if not isinstance(price_info, dict):
                 continue
             val = price_info.get("value", 0)
@@ -126,8 +132,14 @@ def find_cheapest_spec_weapons(items_raw, key_in_ref, top_n=5):
                 w_name = CHEAP_WEAPONS_DEFINDEX.get(str(defindex), f"Weapon #{defindex}")
                 spec_weapons.append((f"Specialized Killstreak {w_name}", round(val_ref, 2)))
 
-    spec_weapons.sort(key=lambda x: x[1])
-    return spec_weapons[:top_n]
+    # Odstraníme případné duplicity a seřadíme od nejlevnější
+    unique_weapons = {}
+    for name, price in spec_weapons:
+        if name not in unique_weapons or price < unique_weapons[name]:
+            unique_weapons[name] = price
+
+    sorted_weapons = sorted(unique_weapons.items(), key=lambda x: x[1])
+    return sorted_weapons[:top_n]
 
 def main():
     if not API_KEY:
@@ -140,7 +152,7 @@ def main():
     items_raw = data.get("response", {}).get("items", {})
 
     output = {
-        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "updated_at": datetime.now(ZoneInfo("Europe/Prague")).strftime("%d.%m.%Y %H:%M"),
         "key_in_ref": 60.0,
         "spec_weapon_ref": FALLBACK_SPEC_WEAPON,
         "cheapest_spec_weapons": [],
