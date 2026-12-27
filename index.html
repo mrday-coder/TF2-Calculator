@@ -215,7 +215,6 @@
         const tag = document.createElement("button");
         tag.type = "button";
         tag.className = "weapon-tag";
-        // Zkrátíme název pro přehlednost, ale necháme celý v tooltipu (title)
         const shortName = w.name.replace("Specialized Killstreak ", "");
         tag.title = w.name;
         tag.innerHTML = `${shortName} <span>${w.price_ref} ref</span>`;
