@@ -107,40 +107,46 @@ def get_unique_price(item_data, key_in_ref):
         return None, ""
 
 def find_cheapest_spec_weapons(items_raw, key_in_ref, top_n=5):
-    """Najde N nejlevnějších Specialized Killstreak Kitů (Non-Craftable i Craftable)."""
+    """Projde všechny položky s 'Specialized Killstreak' v API a vypíše diagnostiku."""
     spec_weapons = []
 
+    # Diagnostika: vypíšeme do logu GitHub Actions všechny položky obsahující "Killstreak"
+    ks_keys = [k for k in items_raw.keys() if "Killstreak" in k]
+    print("Nalezené KS klíče v API:", ks_keys)
+    if "Specialized Killstreak Kit" in items_raw:
+        print("Ukázka struktury Specialized Killstreak Kit:", str(items_raw["Specialized Killstreak Kit"])[:500])
+
     kit_data = items_raw.get("Specialized Killstreak Kit", {})
-    try:
-        tradable = kit_data["prices"]["6"]["Tradable"]
-    except (KeyError, TypeError):
-        return []
+    prices_root = kit_data.get("prices", {})
 
-    # Kity jsou v API vedené pod "Non-Craftable", pro jistotu projdeme obojí
-    for craft_state in ("Non-Craftable", "Craftable"):
-        group = tradable.get(craft_state)
-        if not isinstance(group, dict):
+    # Projdeme všechny kvality (např. "6" Unique), obchodovatelnost a craftovatelnost
+    for quality, tradable_dict in prices_root.items():
+        if not isinstance(tradable_dict, dict):
             continue
-
-        for defindex, price_info in group.items():
-            if not isinstance(price_info, dict):
+        for tradable_state, craft_dict in tradable_dict.items():
+            if not isinstance(craft_dict, dict):
                 continue
-            val = price_info.get("value", 0)
-            curr = price_info.get("currency", "metal")
-            val_ref = convert_to_ref(val, curr, key_in_ref)
-            if val_ref and val_ref >= 1.0:
-                w_name = CHEAP_WEAPONS_DEFINDEX.get(str(defindex), f"Weapon #{defindex}")
-                spec_weapons.append((f"Specialized Killstreak {w_name}", round(val_ref, 2)))
+            for craft_state, index_dict in craft_dict.items():
+                if not isinstance(index_dict, dict):
+                    continue
+                for defindex, price_info in index_dict.items():
+                    # Někdy je price_info slovník, jindy seznam slovníků
+                    info = price_info[0] if isinstance(price_info, list) and price_info else price_info
+                    if not isinstance(info, dict):
+                        continue
+                    val = info.get("value", 0)
+                    curr = info.get("currency", "metal")
+                    val_ref = convert_to_ref(val, curr, key_in_ref)
+                    if val_ref and val_ref >= 1.0:
+                        w_name = CHEAP_WEAPONS_DEFINDEX.get(str(defindex), f"Weapon #{defindex}")
+                        spec_weapons.append((f"Specialized Killstreak {w_name}", round(val_ref, 2)))
 
-    # Odstraníme případné duplicity a seřadíme od nejlevnější
     unique_weapons = {}
     for name, price in spec_weapons:
         if name not in unique_weapons or price < unique_weapons[name]:
             unique_weapons[name] = price
 
-    sorted_weapons = sorted(unique_weapons.items(), key=lambda x: x[1])
-    return sorted_weapons[:top_n]
-
+    return sorted(unique_weapons.items(), key=lambda x: x[1])[:top_n]
 def main():
     if not API_KEY:
         raise ValueError("Chybí BACKPACK_TF_API_KEY v prostředí!")
