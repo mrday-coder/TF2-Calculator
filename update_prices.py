@@ -72,13 +72,17 @@ def get_unique_price(item_data, key_in_ref):
 def get_spec_weapons_from_classifieds(key_in_ref, top_n=5):
     """Hledá nejlevnější aktivní prodejní nabídky (intent=sell) Spec. KS zbraní na backpack.tf."""
     if not ACCESS_TOKEN:
-        print("BACKPACK_TF_TOKEN není nastavený — přeskakuji Classifieds a jdu na Steam Market.")
+        print("BACKPACK_TF_TOKEN není nastavený — přeskakuji Classifieds.")
         return []
+
+    headers = {
+        "User-Agent": "TF2-Fabricator-Calculator/1.0"
+    }
 
     found = []
     for weapon in FODDER_WEAPONS:
+        # DŮLEŽITÉ: classifieds/search/v1 bere POUZE "token" (bez "key", jinak vrací 401)
         params = {
-            "key": API_KEY,
             "token": ACCESS_TOKEN,
             "item": weapon,
             "quality": 6,          # Unique
@@ -88,9 +92,9 @@ def get_spec_weapons_from_classifieds(key_in_ref, top_n=5):
             "page_size": 10,
         }
         try:
-            r = requests.get(CLASSIFIEDS_URL, params=params, timeout=15)
+            r = requests.get(CLASSIFIEDS_URL, params=params, headers=headers, timeout=15)
             if r.status_code != 200:
-                print(f"Classifieds API vrátilo status {r.status_code} pro {weapon}")
+                print(f"Classifieds API vrátilo status {r.status_code} pro {weapon}: {r.text[:200]}")
                 break
             listings = r.json().get("sell", {}).get("listings", [])
             lowest_ref = None
@@ -107,7 +111,7 @@ def get_spec_weapons_from_classifieds(key_in_ref, top_n=5):
                 found.append((f"Specialized Killstreak {weapon}", round(lowest_ref, 2)))
                 print(f"Classifieds: Specialized Killstreak {weapon} -> {round(lowest_ref, 2)} ref")
 
-            time.sleep(0.6)  # Šetrné vůči rate-limitu backpack.tf
+            time.sleep(0.8)  # Šetrné vůči rate-limitu backpack.tf
         except Exception as e:
             print(f"Chyba u Classifieds ({weapon}): {e}")
             break
