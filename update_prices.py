@@ -1,6 +1,5 @@
-import json
+mport json
 import os
-import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import requests
@@ -8,7 +7,7 @@ import requests
 API_KEY = os.environ.get("BACKPACK_TF_API_KEY")
 
 PRICES_URL = "/".join(["https:/", "backpack.tf", "api", "IGetPrices", "v4"])
-STEAM_PRICE_URL = "/".join(["https:/", "steamcommunity.com", "market", "priceoverview", ""])
+MARKET_PRICES_URL = "/".join(["https:/", "backpack.tf", "api", "IGetMarketPrices", "v1"])
 
 TRACKED_ITEMS = [
     "Mann Co. Supply Crate Key",
@@ -20,18 +19,6 @@ TRACKED_ITEMS = [
     "Reinforced Robot Humor Suppression Pump",
     "Pristine Robot Brainstorm Bulb",
     "Pristine Robot Currency Digestor",
-]
-
-# 8 dlouhodobě nejlevnějších Specialized Killstreak zbraní (craft fodder)
-CANDIDATE_SPEC_WEAPONS = [
-    "Specialized Killstreak Sun-on-a-Stick",
-    "Specialized Killstreak Sharpened Volcano Fragment",
-    "Specialized Killstreak Candy Cane",
-    "Specialized Killstreak Fan O'War",
-    "Specialized Killstreak Third Degree",
-    "Specialized Killstreak Neon Annihilator",
-    "Specialized Killstreak Back Scratcher",
-    "Specialized Killstreak Sandman",
 ]
 
 FALLBACK_PRICES = {
@@ -65,61 +52,47 @@ def get_unique_price(item_data, key_in_ref):
         return None, ""
 
 
-def parse_steam_usd(price_str):
-    """Převede řetězec např. '$1.25' nebo '$0.85 USD' na float."""
-    if not price_str:
-        return None
-    cleaned = "".join(ch for ch in price_str if ch.isdigit() or ch == ".")
+def get_top5_spec_weapons_from_bptf_market(key_in_ref, top_n=5):
+    """Vytáhne 5 nejlevnějších Specialized Killstreak zbraní z backpack.tf IGetMarketPrices/v1."""
+    print("Stahuji ceny Steam Marketu přes backpack.tf IGetMarketPrices/v1...")
     try:
-        return float(cleaned) if cleaned else None
-    except ValueError:
-        return None
-
-
-def get_steam_item_usd(market_hash_name):
-    """Stáhne nejnižší aktuální cenu jedné položky ze Steam Market priceoverview."""
-    params = {
-        "appid": 440,
-        "currency": 1,  # 1 = USD
-        "market_hash_name": market_hash_name,
-    }
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-    }
-    try:
-        r = requests.get(STEAM_PRICE_URL, params=params, headers=headers, timeout=15)
-        if r.status_code != 200:
-            return None
+        r = requests.get(MARKET_PRICES_URL, params={"key": API_KEY, "appid": 440}, timeout=30)
+        r.raise_for_status()
         data = r.json()
-        if not data.get("success"):
-            return None
-        raw_price = data.get("lowest_price") or data.get("median_price")
-        return parse_steam_usd(raw_price)
-    except Exception:
-        return None
 
+        if not data.get("response", {}).get("success"):
+            print("IGetMarketPrices chyba:", data.get("response", {}).get("message"))
+            return []
 
-def get_top5_spec_weapons(key_in_ref, top_n=5):
-    """Zjistí ceny kandidátních Spec. KS zbraní přes Steam priceoverview a vybere 5 nejlevnějších."""
-    print("Zjišťuji ceny Spec. KS zbraní přes Steam Market priceoverview...")
-    key_usd = get_steam_item_usd("Mann Co. Supply Crate Key")
-    if not key_usd or key_usd <= 0:
-        print("Nepodařilo se zjistit USD cenu klíče ze Steam Marketu, používám 2.50 USD.")
-        key_usd = 2.50
-    else:
-        print(f"Cena klíče na Steam Marketu: ${key_usd:.2f}")
+        items = data["response"].get("items", {})
 
-    found = []
-    for weapon_name in CANDIDATE_SPEC_WEAPONS:
-        time.sleep(1.2)  # Pauza, aby Steam neomezil požadavky
-        usd = get_steam_item_usd(weapon_name)
-        if usd and usd > 0:
-            price_ref = round((usd / key_usd) * key_in_ref, 2)
-            found.append((weapon_name, price_ref))
-            print(f"  {weapon_name}: ${usd:.2f} -> {price_ref} ref")
+        # Zjistíme USD cenu klíče (v centech) pro přesný přepočet na ref
+        key_info = items.get("Mann Co. Supply Crate Key", {})
+        key_cents = key_info.get("value", 250)
+        if not key_cents or key_cents <= 0:
+            key_cents = 250
 
-    found.sort(key=lambda x: x[1])
-    return found[:top_n]
+        found = []
+        for name, info in items.items():
+            # Hledáme hotové Specialized Killstreak zbraně (ne samotné Kity ani Fabricatory)
+            if not name.startswith("Specialized Killstreak "):
+                continue
+            if name.endswith(" Kit") or "Fabricator" in name:
+                continue
+
+            cents = info.get("value", 0)
+            quantity = info.get("quantity", 0)
+            # Bereme jen položky, které jsou reálně v prodeji (quantity > 0) a stojí aspoň 5 ref
+            if cents and cents > 0 and quantity > 0:
+                price_ref = round((cents / key_cents) * key_in_ref, 2)
+                if price_ref >= 5.0:
+                    found.append((name, price_ref))
+
+        found.sort(key=lambda x: x[1])
+        return found[:top_n]
+    except Exception as e:
+        print(f"Chyba u IGetMarketPrices: {e}")
+        return []
 
 
 def main():
@@ -161,7 +134,7 @@ def main():
         output["parts"][name] = final_val
         print(f"{name}: {final_val} ref" + (f" [API: {raw_info}]" if not used_fallback else " (fallback)"))
 
-    cheapest_5 = get_top5_spec_weapons(key_in_ref, top_n=5)
+    cheapest_5 = get_top5_spec_weapons_from_bptf_market(key_in_ref, top_n=5)
 
     if cheapest_5:
         avg_price = round(sum(price for _, price in cheapest_5) / len(cheapest_5), 2)
@@ -169,7 +142,10 @@ def main():
         output["cheapest_spec_weapons"] = [
             {"name": name, "price_ref": price} for name, price in cheapest_5
         ]
-        print(f"\nPrůměrná cena z top 5 uložená do kalkulačky: {avg_price} ref")
+        print("\nTop 5 nejlevnějších Spec. KS zbraní:")
+        for name, price in cheapest_5:
+            print(f"  - {name}: {price} ref")
+        print(f"Průměrná cena z top 5 uložená do kalkulačky: {avg_price} ref")
     else:
         print(f"\nNepodařilo se najít Spec. KS zbraně, použit fallback: {FALLBACK_SPEC_WEAPON} ref")
 
