@@ -10,7 +10,7 @@ ACCESS_TOKEN = os.environ.get("BACKPACK_TF_TOKEN")
 
 PRICES_URL = "https://" + "backpack.tf/api/IGetPrices/v4"
 CLASSIFIEDS_URL = "https://" + "backpack.tf/api/classifieds/search/v1"
-STEAM_MARKET_URL = "https://" + "steamcommunity.com"
+STEAM_MARKET_URL = "/".join(["https:/", "steamcommunity.com", "market", "search", "render", ""])
 
 TRACKED_ITEMS = [
     "Mann Co. Supply Crate Key",
