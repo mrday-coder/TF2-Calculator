@@ -25,6 +25,62 @@ FALLBACK_PRICES = {
 
 FALLBACK_SPEC_WEAPON = 18.0
 
+CHEAP_WEAPONS_DEFINDEX = {
+    "349": "Sun-on-a-Stick",
+    "348": "Sharpened Volcano Fragment",
+    "317": "Candy Cane",
+    "355": "Fan O'War",
+    "593": "Third Degree",
+    "466": "Neon Annihilator",
+    "326": "Back Scratcher",
+    "44": "Sandman",
+    "450": "Atomizer",
+    "357": "Half-Zatoichi",
+    "327": "Claidheamh Mòr",
+    "404": "Persian Persuader",
+    "154": "Pain Train",
+    "416": "Market Gardener",
+    "131": "Chargin' Targe",
+    "406": "Splendid Screen",
+    "1099": "Tide Turner",
+    "237": "Rocket Jumper",
+    "265": "Sticky Jumper",
+    "424": "Tomislav",
+    "312": "Brass Beast",
+    "41": "Natascha",
+    "811": "Huo-Long Heater",
+    "141": "Frontier Justice",
+    "527": "Widowmaker",
+    "588": "Pomson 6000",
+    "140": "Wrangler",
+    "329": "Jag",
+    "589": "Eureka Effect",
+    "36": "Blutsauger",
+    "305": "Crusader's Crossbow",
+    "412": "Overdose",
+    "37": "Ubersaw",
+    "173": "Vita-Saw",
+    "304": "Amputator",
+    "413": "Solemn Vow",
+    "56": "Huntsman",
+    "402": "Bazaar Bargain",
+    "752": "Hitman's Heatmaker",
+    "1098": "Classic",
+    "58": "Jarate",
+    "231": "Darwin's Danger Shield",
+    "642": "Cozy Camper",
+    "171": "Tribalman's Shiv",
+    "232": "Bushwacka",
+    "401": "Shahanshah",
+    "61": "Ambassador",
+    "224": "L'Etranger",
+    "460": "Enforcer",
+    "525": "Diamondback",
+    "225": "Your Eternal Reward",
+    "356": "Conniver's Kunai",
+    "461": "Big Earner",
+    "649": "Spy-cicle",
+}
 
 def convert_to_ref(value, currency, key_in_ref):
     """Převede jakoukoli měnu z backpack.tf na ref."""
@@ -36,8 +92,7 @@ def convert_to_ref(value, currency, key_in_ref):
         return value / 9.0
     if currency == "weapons":
         return value / 18.0
-    return float(value)  # "metal"
-
+    return float(value)
 
 def get_unique_price(item_data, key_in_ref):
     """Vytáhne cenu v refech pro Unique kvalitu (id '6', index '0')."""
@@ -47,38 +102,32 @@ def get_unique_price(item_data, key_in_ref):
         val = price_info.get("value", 0)
         curr = price_info.get("currency", "metal")
         return convert_to_ref(val, curr, key_in_ref), f"{val} {curr}"
-    except (KeyError, IndexError, TypeError):
+    except (KeyError, TypeError):
         return None, ""
 
-
 def find_cheapest_spec_weapons(items_raw, key_in_ref, top_n=5):
-    """Najde N nejlevnějších Specialized Killstreak zbraní v API (priceindex '2-...')."""
+    """Najde N nejlevnějších Specialized Killstreak Kitů v API."""
     spec_weapons = []
 
-    for item_name, item_data in items_raw.items():
-        # Vynecháme samotné Kity a Fabricatory, hledáme jen hotové zbraně
-        if "Killstreak" in item_name or "Fabricator" in item_name:
-            continue
+    kit_data = items_raw.get("Specialized Killstreak Kit", {})
+    try:
+        craftable = kit_data["prices"]["6"]["Tradable"]["Craftable"]
+    except (KeyError, TypeError):
+        return []
 
-        try:
-            craftable = item_data["prices"]["6"]["Tradable"]["Craftable"]
-        except (KeyError, TypeError):
-            continue
+    if isinstance(craftable, dict):
+        for defindex, price_info in craftable.items():
+            if not isinstance(price_info, dict):
+                continue
+            val = price_info.get("value", 0)
+            curr = price_info.get("currency", "metal")
+            val_ref = convert_to_ref(val, curr, key_in_ref)
+            if val_ref and val_ref >= 1.0:
+                w_name = CHEAP_WEAPONS_DEFINDEX.get(str(defindex), f"Weapon #{defindex}")
+                spec_weapons.append((f"Specialized Killstreak {w_name}", round(val_ref, 2)))
 
-        if isinstance(craftable, dict):
-            for priceindex, price_info in craftable.items():
-                # V backpack.tf API znamená prefix "2-" Specialized Killstreak zbraň
-                if str(priceindex).startswith("2-") and isinstance(price_info, dict):
-                    val = price_info.get("value", 0)
-                    curr = price_info.get("currency", "metal")
-                    val_ref = convert_to_ref(val, curr, key_in_ref)
-                    if val_ref and val_ref >= 1.0:
-                        spec_weapons.append((f"Specialized Killstreak {item_name}", round(val_ref, 2)))
-
-    # Seřadíme od nejlevnější po nejdražší
     spec_weapons.sort(key=lambda x: x[1])
     return spec_weapons[:top_n]
-
 
 def main():
     if not API_KEY:
@@ -121,7 +170,7 @@ def main():
         output["parts"][name] = final_val
         print(f"{name}: {final_val} ref" + (f" [API: {raw_info}]" if not used_fallback else " (fallback)"))
 
-    # 3. 5 nejlevnějších Specialized Killstreak zbraní
+    # 3. 5 nejlevnějších Specialized Killstreak zbraní/kitů
     cheapest_5 = find_cheapest_spec_weapons(items_raw, key_in_ref, top_n=5)
     if cheapest_5:
         avg_price = round(sum(price for _, price in cheapest_5) / len(cheapest_5), 2)
@@ -129,18 +178,17 @@ def main():
         output["cheapest_spec_weapons"] = [
             {"name": name, "price_ref": price} for name, price in cheapest_5
         ]
-        print("\nTop 5 nejlevnějších Spec. KS zbraní:")
+        print("\nTop 5 nejlevnějších Spec. KS položek:")
         for name, price in cheapest_5:
             print(f"  - {name}: {price} ref")
         print(f"Průměrná cena z top 5 uložená do kalkulačky: {avg_price} ref")
     else:
-        print(f"\nNepodařilo se najít Spec. KS zbraně v API, použit fallback: {FALLBACK_SPEC_WEAPON} ref")
+        print(f"\nNepodařilo se najít Spec. KS položky v API, použit fallback: {FALLBACK_SPEC_WEAPON} ref")
 
     with open("prices.json", "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2, ensure_ascii=False)
 
     print("\nHotovo! prices.json aktualizován.")
-
 
 if __name__ == "__main__":
     main()
