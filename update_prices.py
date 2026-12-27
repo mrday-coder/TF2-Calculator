@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import requests
 
 API_KEY = os.environ.get("BACKPACK_TF_API_KEY")
-URL = f"https://backpack.tf/api/IGetPrices/v4?key={API_KEY}"
+URL = f"https://backpack.tf{API_KEY}"
 
 TRACKED_ITEMS = [
     "Mann Co. Supply Crate Key",
@@ -18,22 +18,58 @@ TRACKED_ITEMS = [
     "Pristine Robot Currency Digestor",
 ]
 
-# Záložní ceny v refech pro případ, že API vrátí 0, zápornou hodnotu nebo položka chybí
 FALLBACK_PRICES = {
     "Pristine Robot Currency Digestor": 2.77,
     "Battle-Worn Robot Taunt Processor": 0.05,
 }
 
+FALLBACK_SPEC_WEAPON = 18.0
 
-def get_unique_price(item_data):
-    """Vytáhne cenu a měnu pro Unique kvalitu (id '6')."""
-    try:
-        price_info = item_data["prices"]["6"]["Tradable"]["Craftable"][0]
-        value = price_info.get("value", 0)
-        currency = price_info.get("currency", "metal")
-        return {"value": value, "currency": currency}
-    except (KeyError, IndexError, TypeError):
+
+def convert_to_ref(value, currency, key_in_ref):
+    """Převede jakoukoli měnu z backpack.tf na ref."""
+    if value is None:
         return None
+    if currency == "keys":
+        return value * key_in_ref
+    if currency == "scrap":
+        return value / 9.0
+    if currency == "weapons":
+        return value / 18.0
+    return float(value)  # "metal"
+
+
+def get_unique_price(item_data, key_in_ref):
+    """Vytáhne cenu v refech pro Unique kvalitu (id '6', index '0')."""
+    try:
+        craftable = item_data["prices"]["6"]["Tradable"]["Craftable"]
+        price_info = craftable[0] if isinstance(craftable, list) else craftable["0"]
+        val = price_info.get("value", 0)
+        curr = price_info.get("currency", "metal")
+        return convert_to_ref(val, curr, key_in_ref), f"{val} {curr}"
+    except (KeyError, IndexError, TypeError):
+        return None, ""
+
+
+def find_cheapest_spec_weapons(items_raw, key_in_ref, top_n=5):
+    """Najde N nejlevnějších Specialized Killstreak zbraní v API."""
+    spec_weapons = []
+
+    for item_name, item_data in items_raw.items():
+        # Hledáme položky začínající na "Specialized Killstreak " (vynecháme samotné Kity a Fabricatory)
+        if not item_name.startswith("Specialized Killstreak "):
+            continue
+        if item_name.endswith(" Kit") or "Fabricator" in item_name:
+            continue
+
+        val_ref, _ = get_unique_price(item_data, key_in_ref)
+        # Ignorujeme nesmyslně nízké chyby pod 1 ref
+        if val_ref and val_ref >= 1.0:
+            spec_weapons.append((item_name, round(val_ref, 2)))
+
+    # Seřadíme od nejlevnější po nejdražší
+    spec_weapons.sort(key=lambda x: x[1])
+    return spec_weapons[:top_n]
 
 
 def main():
@@ -48,39 +84,25 @@ def main():
 
     output = {
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-        "key_in_ref": None,
+        "key_in_ref": 60.0,
+        "spec_weapon_ref": FALLBACK_SPEC_WEAPON,
+        "cheapest_spec_weapons": [],
         "parts": {},
     }
 
-    # Nejprve zjistíme cenu klíče v refech pro převody
+    # 1. Cena klíče
     key_data = items_raw.get("Mann Co. Supply Crate Key")
-    key_price = get_unique_price(key_data) if key_data else None
-    key_in_ref = key_price["value"] if key_price else 60.0
+    key_val, _ = get_unique_price(key_data, 60.0) if key_data else (None, "")
+    key_in_ref = round(key_val, 2) if key_val and key_val > 0 else 60.0
     output["key_in_ref"] = key_in_ref
 
+    # 2. Ceny Robot partů
     for name in TRACKED_ITEMS:
         if name == "Mann Co. Supply Crate Key":
             continue
 
         item_data = items_raw.get(name)
-        price = get_unique_price(item_data) if item_data else None
-
-        val_in_ref = None
-        raw_info = ""
-
-        if price and price.get("value") is not None:
-            raw_val = price["value"]
-            curr = price.get("currency")
-            raw_info = f" [API: {raw_val} {curr}]"
-
-            if curr == "keys":
-                val_in_ref = raw_val * key_in_ref
-            elif curr == "scrap":
-                val_in_ref = raw_val / 9.0
-            elif curr == "weapons":
-                val_in_ref = raw_val / 18.0
-            else:  # "metal" (ref)
-                val_in_ref = raw_val
+        val_in_ref, raw_info = get_unique_price(item_data, key_in_ref) if item_data else (None, "")
 
         used_fallback = False
         if val_in_ref is None or val_in_ref <= 0:
@@ -89,15 +111,27 @@ def main():
 
         final_val = round(val_in_ref, 2)
         output["parts"][name] = final_val
-        print(
-            f"{name}: {final_val} ref"
-            + (raw_info if not used_fallback else " (fallback)")
-        )
+        print(f"{name}: {final_val} ref" + (f" [API: {raw_info}]" if not used_fallback else " (fallback)"))
+
+    # 3. 5 nejlevnějších Specialized Killstreak zbraní
+    cheapest_5 = find_cheapest_spec_weapons(items_raw, key_in_ref, top_n=5)
+    if cheapest_5:
+        avg_price = round(sum(price for _, price in cheapest_5) / len(cheapest_5), 2)
+        output["spec_weapon_ref"] = avg_price
+        output["cheapest_spec_weapons"] = [
+            {"name": name, "price_ref": price} for name, price in cheapest_5
+        ]
+        print("\nTop 5 nejlevnějších Spec. KS zbraní:")
+        for name, price in cheapest_5:
+            print(f"  - {name}: {price} ref")
+        print(f"Průměrná cena z top 5 uložená do kalkulačky: {avg_price} ref")
+    else:
+        print(f"\nNepodařilo se najít Spec. KS zbraně v API, použit fallback: {FALLBACK_SPEC_WEAPON} ref")
 
     with open("prices.json", "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2, ensure_ascii=False)
 
-    print("Hotovo! prices.json aktualizován.")
+    print("\nHotovo! prices.json aktualizován.")
 
 
 if __name__ == "__main__":
