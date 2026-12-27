@@ -82,15 +82,16 @@ def get_spec_weapons_from_classifieds(key_in_ref, top_n=5):
     found = []
     for weapon in FODDER_WEAPONS:
         # DŮLEŽITÉ: classifieds/search/v1 bere POUZE "token" (bez "key", jinak vrací 401)
-        params = {
-            "token": ACCESS_TOKEN,
-            "item": weapon,
-            "quality": 6,          # Unique
-            "killstreak_tier": 2,  # 2 = Specialized Killstreak
-            "intent": "sell",      # Pouze prodejní nabídky
-            "craftable": 1,
-            "page_size": 10,
-        }
+       params = {
+         "key": API_KEY,
+         "token": ACCESS_TOKEN,
+         "item": weapon,
+         "quality": 6,          # Unique
+         "killstreak_tier": 2,  # 2 = Specialized Killstreak
+         "intent": "sell",      # Pouze prodejní nabídky
+         "craftable": 1,
+         "page_size": 10,
+     }
         try:
             r = requests.get(CLASSIFIEDS_URL, params=params, headers=headers, timeout=15)
             if r.status_code != 200:
