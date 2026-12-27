@@ -26,7 +26,8 @@ jobs:
 
       - name: Run price updater
         env:
-          BACKPACK_TF_API_KEY: ${{ secrets.BACKPACK_TF_API_KEY }}
+            BACKPACK_TF_API_KEY: ${{ secrets.BACKPACK_TF_API_KEY }}
+            BACKPACK_TF_TOKEN: ${{ secrets.BACKPACK_TF_TOKEN }}
         run: python update_prices.py
 
       - name: Commit and push updated prices.json
