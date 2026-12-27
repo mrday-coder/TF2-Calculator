@@ -1,8 +1,29 @@
 {
-  "updated_at": "27.12.2026 01:54",
+  "updated_at": "27.12.2026 01:59",
   "key_in_ref": 78.0,
-  "spec_weapon_ref": 18.0,
-  "cheapest_spec_weapons": [],
+  "spec_weapon_ref": 37.07,
+  "cheapest_spec_weapons": [
+    {
+      "name": "Specialized Killstreak Wildwood Revolver (Battle Scarred)",
+      "price_ref": 35.05
+    },
+    {
+      "name": "Specialized Killstreak Blue Mew SMG (Well-Worn)",
+      "price_ref": 36.0
+    },
+    {
+      "name": "Specialized Killstreak Coffin Nail Revolver (Well-Worn)",
+      "price_ref": 36.0
+    },
+    {
+      "name": "Specialized Killstreak Treadplate Tormenter SMG (Factory New)",
+      "price_ref": 37.89
+    },
+    {
+      "name": "Specialized Killstreak Plaid Potshotter SMG (Battle Scarred)",
+      "price_ref": 40.42
+    }
+  ],
   "parts": {
     "Battle-Worn Robot KB-808": 1.0,
     "Battle-Worn Robot Money Furnace": 1.0,
