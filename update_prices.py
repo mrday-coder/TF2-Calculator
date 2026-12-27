@@ -53,7 +53,7 @@ def get_unique_price(item_data, key_in_ref):
 
 
 def get_top5_spec_weapons_from_bptf_market(key_in_ref, top_n=5):
-    """Vytáhne 5 nejlevnějších Specialized Killstreak zbraní z backpack.tf IGetMarketPrices/v1."""
+    """Vytáhne 5 nejlevnějších čistých Spec. KS zbraní z backpack.tf IGetMarketPrices/v1."""
     print("Stahuji ceny Steam Marketu přes backpack.tf IGetMarketPrices/v1...")
     try:
         r = requests.get(MARKET_PRICES_URL, params={"key": API_KEY, "appid": 440}, timeout=30)
@@ -74,18 +74,17 @@ def get_top5_spec_weapons_from_bptf_market(key_in_ref, top_n=5):
 
         found = []
         for name, info in items.items():
-            # Hledáme hotové Specialized Killstreak zbraně (ne samotné Kity ani Fabricatory)
+            # Chceme jen čisté Unique Specialized Killstreak zbraně (bez Kitů, Fabricatorů a War Paint skinů)
             if not name.startswith("Specialized Killstreak "):
                 continue
-            if name.endswith(" Kit") or "Fabricator" in name:
+            if name.endswith(" Kit") or "Fabricator" in name or "(" in name:
                 continue
 
             cents = info.get("value", 0)
-            quantity = info.get("quantity", 0)
-            # Bereme jen položky, které jsou reálně v prodeji (quantity > 0) a stojí aspoň 5 ref
-            if cents and cents > 0 and quantity > 0:
+            if cents and cents > 0:
                 price_ref = round((cents / key_cents) * key_in_ref, 2)
-                if price_ref >= 5.0:
+                # Filtrujeme nesmyslné chyby pod 8 ref
+                if price_ref >= 8.0:
                     found.append((name, price_ref))
 
         found.sort(key=lambda x: x[1])
